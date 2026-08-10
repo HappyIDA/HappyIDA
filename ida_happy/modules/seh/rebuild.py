@@ -77,8 +77,19 @@ class HexraysRebuildSEHHook(ida_hexrays.Hexrays_Hooks):
                 # since some unreachable catch blocks are never included in the microcode block list,
                 # we have to restore all blocks reachable from the catch block in bitmap
 
+                # The SEH scope table can name a handler address that is not the
+                # start of any flow chart block - it may not even be code, if IDA
+                # never analysed it. Skip such a handler instead of raising
+                # KeyError out of the prolog hook, which would abandon the whole
+                # function and lose the try blocks that ARE well formed.
+                # insert_catch_block() would fail on the same address anyway.
+                eh_block_idx = blk_idx_map.get(eh.start_ea)
+                if eh_block_idx is None:
+                    info(f'skip unresolvable __except handler @ {hex(eh.start_ea)}')
+                    continue
+
                 # initialize the list with catch block index
-                blocks = [blk_idx_map[eh.start_ea]]
+                blocks = [eh_block_idx]
 
                 # traverse all blocks from catch block
                 while len(blocks):
@@ -114,8 +125,17 @@ class HexraysRebuildSEHHook(ida_hexrays.Hexrays_Hooks):
         # add multiple new block
         # insert jz to reference catch block in decompiler generated ctree
         for try_start, try_end, eh_start in self.seh_list:
-            try_bk = bb_start_map[try_start]
-            eh_bk = bb_start_map[eh_start]
+            # Same guard as in gather_seh_info, against the microcode block map
+            # this time: the flow chart and the microcode block list do not have
+            # to agree, so an address that resolved there can still be missing
+            # here. Skipping leaves mutate_ctree unable to find its marker, which
+            # is already handled - it bans the try block and warns the user.
+            try_bk = bb_start_map.get(try_start)
+            eh_bk = bb_start_map.get(eh_start)
+            if try_bk is None or eh_bk is None:
+                missing = hex(try_start) if try_bk is None else hex(eh_start)
+                info(f'skip try block @ {hex(try_start)}: no microcode block at {missing}')
+                continue
 
             # this will auto update all the block numbers including eh_bk.serial
             blk = mba.insert_block(try_bk.serial)
