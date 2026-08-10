@@ -122,6 +122,25 @@ class HexraysRebuildSEHHook(ida_hexrays.Hexrays_Hooks):
             blk.start = try_start
             blk.end = try_start + 1
 
+            # This block is artificial: it holds only the synthetic dispatch jnz
+            # below, no real instruction of the function. It must be marked fake.
+            #
+            # try_bk is bb_start_map[try_start], so the real try block starts at
+            # try_start too, and the [try_start, try_start + 1) range above
+            # overlaps it. mba_t::verify() accumulates ivl_t(blk->start,
+            # blk->end - blk->start) for every non-fake block and asserts that
+            # each new range has nothing in common with the ones already seen:
+            #
+            #     if ( (mba->flags & (MBA_PATTERN|MBA_LOADED)) == 0
+            #       && (blk->flags & MBL_FAKE) == 0
+            #       && (mba->flags & MBA_PREOPT) == 0 )
+            #         if ( ivlset.has_common(ivl, false) ) INTERR(50879);
+            #
+            # so without MBL_FAKE this aborts the decompiler with INTERR 50879.
+            # Hex-Rays marks its own artificial blocks the same way (the entry
+            # and exit blocks are both MBL_FAKE).
+            blk.flags |= ida_hexrays.MBL_FAKE
+
             # jnz [0x41414141], 0, @eh_idx
             l = ida_hexrays.mop_t()
             r = ida_hexrays.mop_t()
