@@ -4,7 +4,6 @@ import idc
 import ida_hexrays
 import ida_typeinf
 import ida_kernwin
-from ida_settings import get_current_plugin_setting
 from .modules import (
     HexraysParamLabelHook, HexraysToggleParamLabelAction,
     HexraysLabelEditHook,
@@ -71,6 +70,11 @@ class HappyIDAPlugin(idaapi.plugin_t):
                 self.registered_hx_actions.append(action.name)
 
             # Register hexrays hooks (gated by settings, default enabled)
+            # Imported lazily: ida_settings imports PyQt5 at module scope,
+            # which is fatal outside the GUI (see main.py). init() only runs
+            # under a GUI, so it is safe here.
+            from ida_settings import get_current_plugin_setting
+
             enable_param_label = get_current_plugin_setting("enable_param_label")
             hook_configs = [
                 (HexraysParamLabelHook, enable_param_label),
